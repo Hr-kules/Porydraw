@@ -3,7 +3,7 @@
 A desktop sprite editor with a palette-aware, multi-document workspace. Built
 with Python, PySide6 and Pillow. Documentation, comments, and docstrings are
 English; the UI is German. General motivation was to have a tool that runs on
-Linux natively, so why not build it? 
+Linux natively, so why not build it?
 
 ## Run on Arch / EndeavourOS
 
