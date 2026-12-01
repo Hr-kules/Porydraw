@@ -1,9 +1,8 @@
-# Porydraw 0.4
+# Porydraw 0.4.1
 
 A desktop sprite editor with a palette-aware, multi-document workspace. Built
 with Python, PySide6 and Pillow. Documentation, comments, and docstrings are
-English; the UI is German. General motivation was to have a tool that runs on
-Linux natively, so why not build it?
+English; the UI is German.
 
 ## Run on Arch / EndeavourOS
 
@@ -22,6 +21,27 @@ Commit `pyproject.toml`, `uv.lock`, and `.python-version`; do not commit `.venv`
 Copy the **contents** of this archive's `porydraw` folder into your repository
 root, merging your own changes first. See [migration notes](docs/migration.md)
 for source files removed since 0.3. No remote is configured and nothing is pushed.
+
+## Precision update (0.4.1)
+
+- Stronger tilegrid: a bright mint core with a dark contrast outline. Set the core
+  width from 1–4 screen pixels in **Einstellungen**; default is 2. Existing config
+  files gain this default automatically.
+- The in-canvas cursor is a one-image-pixel outline. It advances only when an image
+  pixel boundary is crossed. Free desktop mouse movement is not slowed or warped.
+- Selecting the rectangle tool immediately enables full-canvas, high-contrast
+  crosshair guides at the hovered pixel boundary, before any click. They follow
+  mouse entry, hotkey/tool activation, and optional tile snapping automatically.
+- Menus are visually separated from the grouped icon toolbar and text tool row.
+  Maximized MDI documents retain their own window controls, outside the menu bar.
+
+See [release notes](docs/changes-0.4.1.md). After copying an update, use `uv run
+porydraw` for the working tree. To update a separately installed copy, run this
+from your repository root:
+
+```bash
+uv tool install --force --reinstall --python 3.13 .
+```
 
 ## Color modes
 
@@ -130,6 +150,7 @@ The separate **Einstellungen** tab contains:
 
 - Pixelgrid, tilegrid, and optional selection snapping.
 - Independent tile width and height, 1–256 pixels (use 8x8 or 16x16 as needed).
+- Tilegrid core line width, 1–4 screen pixels, with an additional dark outline.
 - Default new-image color depth.
 - Editable single-chord shortcuts, with duplicate-binding rejection and a reset
   button. Empty bindings disable that action's shortcut. Enter/Esc are reserved
@@ -142,7 +163,9 @@ on startup. A complete default example is included as
 [`docs/settings.example.toml`](docs/settings.example.toml). Invalid configuration falls back to defaults with a status message.
 Grid changes apply to all current documents. Toolbar grid toggles are temporary
 until applied in preferences. Raster overlays are never exported. Selection
-edges extend across the canvas as alignment guides and show the pixel size.
+edges extend across the canvas as alignment guides and show the pixel size. Before drawing a selection, the crosshair is already
+visible at the hovered pixel boundary. Pixel snapping is always active for tools;
+optional tile snapping only coarsens selection alignment.
 
 Common shortcuts: Ctrl+Z Undo, Ctrl+Shift+Z Redo, Ctrl+N New, Ctrl+O Open,
 Ctrl+S Save, Ctrl+Shift+S Save As, Ctrl+Alt+S Save All, Ctrl+W Close,
@@ -158,6 +181,7 @@ Ctrl+Alt+O Load PAL, Ctrl+Alt+E Export PAL, G pixelgrid, Shift+G tilegrid.
 | `settings.py` | TOML preferences and shortcut validation |
 | `ui/editor_view.py` | Canvas, tools, selections, preview, scroll and zoom |
 | `ui/main_window.py` | MDI windows, file lifecycle, actions and active palette |
+| `ui/icons.py` | Code-native toolbar icons |
 | `ui/preferences.py` | Preferences tab |
 | `tests/` | Model, format, settings and offscreen UI behavior regressions |
 

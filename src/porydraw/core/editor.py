@@ -17,7 +17,7 @@ from PIL import Image, ImageDraw
 from porydraw.core.palette import Palette
 from porydraw.io.pal import load_pal, save_pal
 
-MAX_PIXELS = 33554432
+MAX_PIXELS = 1_048_576
 HISTORY_BYTES = 64 * 1024 * 1024
 
 

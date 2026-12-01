@@ -100,3 +100,33 @@ The six sprite-editor milestones are implemented. Future work remains layers,
 animation, native project files, external image clipboard, tiling/delta history,
 Porytiles project/export validation and tilemap editing. These are not claimed as
 part of the current PNG sprite editor.
+
+
+## Precision feedback and menu separation (0.4.1)
+
+The raster model always uses integer image coordinates. RasterCanvas now also
+stores an integer `hover_cell` and paints the cursor as a one-pixel image-cell
+outline. The native in-canvas cursor is hidden; it is not warped or globally
+slowed. Hover is updated on entry, movement, and tool activation; leaving removes
+the overlay. Brush and shape previews ignore movement within one image cell.
+Release still consumes the final coordinate, preventing a missed final pixel when
+mouse-move events are coalesced. Interpolation retains continuous pixel strokes.
+
+The selection crosshair is active before a press. It aligns to the hovered
+pixel's top/left boundary, or the containing tile's top/left boundary when tile
+snapping is enabled. Selection edges remain independent guides after drawing.
+Overlays never touch the raster, saved signature, or history. During a floating
+placement the cell cursor remains visible; the selection rectangle provides the
+placement bounds rather than a second full-canvas hover crosshair.
+
+Tilegrid rendering uses two cosmetic pen passes: a dark outline and a bright
+opaque mint core. Core thickness is a validated 1–4 screen-pixel setting; unlike
+tile spacing it does not scale with zoom. The pen radius is accounted for when
+finding lines for partial repaints. Pixelgrid remains thinner and lower contrast.
+
+The application menu is explicitly non-native and has its own background and
+separator. File/edit commands share the same QAction objects as a grouped icon
+bar with descriptive tooltips. Drawing tools retain visible text and checked
+state. DocumentStyle overrides Qt's maximized MDI workspace hint, keeping document
+window decoration out of the application's menu bar. Document windows remain
+movable/resizable when restored; this does not change desktop window decoration.

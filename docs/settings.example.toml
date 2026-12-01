@@ -4,6 +4,7 @@ tile_grid = true
 snap = false
 tile_width = 16
 tile_height = 16
+tile_line_width = 2
 default_bpp = 4
 
 [shortcuts]

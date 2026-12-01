@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QAction, QActionGroup, QColor, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
@@ -21,9 +21,11 @@ from PySide6.QtWidgets import (
     QMdiArea,
     QMdiSubWindow,
     QMessageBox,
+    QProxyStyle,
     QPushButton,
     QScrollArea,
     QSpinBox,
+    QStyle,
     QTabWidget,
     QToolBar,
     QVBoxLayout,
@@ -34,6 +36,7 @@ from porydraw.core.editor import EditorDocument, set_palette
 from porydraw.core.palette import Palette
 from porydraw.settings import Settings
 from porydraw.ui.editor_view import EditorView
+from porydraw.ui.icons import action_icon
 from porydraw.ui.preferences import Preferences
 
 TOOLS = {
@@ -48,12 +51,24 @@ TOOLS = {
 }
 
 
+class DocumentStyle(QProxyStyle):
+    """Keep maximized MDI window controls out of the application's menu bar."""
+
+    def styleHint(self, hint, option=None, widget=None, returnData=None):
+        if hint == QStyle.StyleHint.SH_Workspace_FillSpaceOnMaximize:
+            return 1
+        return super().styleHint(hint, option, widget, returnData)
+
+
 class DocumentWindow(QMdiSubWindow):
     """Delegate save/discard/cancel to the owning workspace."""
 
     def __init__(self, owner, document):
         super().__init__()
         self.owner = owner
+        self._document_style = DocumentStyle("Fusion")
+        self._document_style.setParent(self)
+        self.setStyle(self._document_style)
         self.view = EditorView(document, owner.settings)
         self.setWidget(self.view)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
@@ -131,7 +146,10 @@ class MainWindow(QMainWindow):
         return action
 
     def build_actions(self):
-        file = self.menuBar().addMenu("Datei")
+        # The operating system owns window decoration; this is always an in-app menu.
+        self.menuBar().setNativeMenuBar(False)
+        self.menuBar().setObjectName("applicationMenu")
+        file = self.menuBar().addMenu("&Datei")
         for key, label, fn in [
             ("new", "Neu …", self.new_document),
             ("open", "Öffnen …", self.open_document),
@@ -141,7 +159,7 @@ class MainWindow(QMainWindow):
             ("close", "Dokument schließen", self.close_document),
         ]:
             self.action(key, label, fn, file)
-        edit = self.menuBar().addMenu("Bearbeiten")
+        edit = self.menuBar().addMenu("&Bearbeiten")
         for key, label, fn in [
             ("undo", "Rückgängig", self.undo),
             ("redo", "Wiederholen", self.redo),
@@ -154,19 +172,19 @@ class MainWindow(QMainWindow):
             ("flip_v", "Vertikal spiegeln", lambda: self.flip(False)),
         ]:
             self.action(key, label, fn, edit)
-        image = self.menuBar().addMenu("Bild")
+        image = self.menuBar().addMenu("B&ild")
         image.addAction("Gesamtes Bild horizontal spiegeln", lambda: self.flip(True, True))
         image.addAction("Gesamtes Bild vertikal spiegeln", lambda: self.flip(False, True))
-        tools = self.menuBar().addMenu("Werkzeuge")
+        tools = self.menuBar().addMenu("&Werkzeuge")
         self.tool_group = QActionGroup(self)
         for key, label in TOOLS.items():
             action = self.action(key, label, lambda k=key: self.set_tool(k), tools, True)
             self.tool_group.addAction(action)
         self.actions["brush"].setChecked(True)
-        palette = self.menuBar().addMenu("Palette")
+        palette = self.menuBar().addMenu("&Palette")
         self.action("load_pal", "Palette laden …", self.load_palette, palette)
         self.action("export_pal", "Palette exportieren …", self.export_palette, palette)
-        view = self.menuBar().addMenu("Ansicht")
+        view = self.menuBar().addMenu("&Ansicht")
         self.action("pixel_grid", "Pixelgrid", lambda: self.toggle_grid("pixel_grid"), view, True)
         self.action("tile_grid", "Tilegrid", lambda: self.toggle_grid("tile_grid"), view, True)
         view.addAction("Fenster nebeneinander", self.mdi.tileSubWindows)
@@ -174,19 +192,41 @@ class MainWindow(QMainWindow):
         view.addAction("Einstellungen", lambda: self.tabs.setCurrentIndex(1))
         self._editor_menus = [edit, image, tools, palette]
 
+    @staticmethod
+    def toolbar_label(bar, text):
+        label = QLabel(text)
+        label.setObjectName("toolbarSection")
+        bar.addWidget(label)
+        return label
+
     def build_bars(self):
-        bar = QToolBar("Dateien und Bearbeitung")
+        bar = QToolBar("Dokument und Ansicht")
+        bar.setObjectName("documentToolbar")
         bar.setMovable(False)
+        bar.setFloatable(False)
+        bar.setIconSize(QSize(24, 24))
+        bar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
         self.addToolBar(bar)
         self.file_bar = bar
-        for name in ("new", "open", "save", "save_all", "undo", "redo", "flip_h", "flip_v"):
-            bar.addAction(self.actions[name])
-        bar.addSeparator()
+        for label, names in (
+            ("Dokument", ("new", "open", "save", "save_all")),
+            ("Bearbeiten", ("undo", "redo", "flip_h", "flip_v")),
+        ):
+            self.toolbar_label(bar, label)
+            for name in names:
+                action = self.actions[name]
+                action.setIcon(action_icon(name))
+                action.setToolTip(action.text())
+                action.setStatusTip(action.text())
+                bar.addAction(action)
+            bar.addSeparator()
+        self.toolbar_label(bar, "Farbmodus")
         self.mode = QComboBox()
         for bpp, label in ((24, "24bpp · RGB"), (8, "8bpp · 256 Farben"), (4, "4bpp · 16 Farben")):
             self.mode.addItem(label, bpp)
         self.mode.currentIndexChanged.connect(self.change_mode)
         bar.addWidget(self.mode)
+        self.toolbar_label(bar, "Zoom")
         self.zoom = QSpinBox()
         self.zoom.setRange(1, 64)
         self.zoom.setSuffix(" ×")
@@ -194,12 +234,17 @@ class MainWindow(QMainWindow):
         bar.addWidget(self.zoom)
         self.addToolBarBreak()
         tools = QToolBar("Zeichenwerkzeuge")
+        tools.setObjectName("drawingToolbar")
         tools.setMovable(False)
+        tools.setFloatable(False)
+        tools.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
         self.addToolBar(tools)
         self.tool_bar = tools
+        self.toolbar_label(tools, "Werkzeuge")
         for key in TOOLS:
             tools.addAction(self.actions[key])
         tools.addSeparator()
+        self.toolbar_label(tools, "Raster")
         tools.addAction(self.actions["pixel_grid"])
         tools.addAction(self.actions["tile_grid"])
 

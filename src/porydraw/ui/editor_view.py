@@ -2,7 +2,7 @@
 
 from PIL import ImageDraw, ImageOps
 from PySide6.QtCore import QPoint, QRect, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QImage, QPainter, QPen, QPixmap
+from PySide6.QtGui import QBrush, QColor, QCursor, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QScrollArea, QVBoxLayout, QWidget
 
 from porydraw.core.editor import EditorDocument, flood_fill, line_points
@@ -39,14 +39,89 @@ class RasterCanvas(QWidget):
         self.stroke_before = None
         self.preview = None
         self._cache = None
+        self.hover_cell = None
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.setCursor(Qt.CursorShape.CrossCursor)
+        self.setCursor(Qt.CursorShape.BlankCursor)
         self.set_zoom(self.zoom)
+
+    @property
+    def tool(self):
+        return self._tool
+
+    @tool.setter
+    def tool(self, value):
+        self._tool = value
+        if hasattr(self, "hover_cell"):
+            # Hotkey activation must show guides even before the next mouse move.
+            self.sync_hover()
+
+    def sync_hover(self):
+        local = self.mapFromGlobal(QCursor.pos())
+        self.track_hover(local)
+        self.update()
+
+    def track_hover(self, position):
+        """Store only an integer image cell, never a subpixel cursor position."""
+        cell = None
+        if self.rect().contains(position):
+            cell = (int(position.x() // self.zoom), int(position.y() // self.zoom))
+        if cell == self.hover_cell:
+            return False
+        self.hover_cell = cell
+        self.update()
+        return True
+
+    def enterEvent(self, event):
+        self.track_hover(event.position().toPoint())
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self.hover_cell = None
+        self.update()
+        super().leaveEvent(event)
+
+    def hover_rect(self):
+        if self.hover_cell is None:
+            return None
+        x, y = self.hover_cell
+        return QRect(x * self.zoom, y * self.zoom, self.zoom, self.zoom)
+
+    def crosshair_origin(self):
+        if self.tool != "select" or self.hover_cell is None or self.floating is not None:
+            return None
+        x, y = self.snap_point(self.hover_cell)
+        return QPoint(x * self.zoom, y * self.zoom)
+
+    @staticmethod
+    def contrast_pen(color, width=1):
+        pen = QPen(color, width)
+        pen.setCosmetic(True)
+        pen.setCapStyle(Qt.PenCapStyle.FlatCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
+        return pen
+
+    def draw_cursor(self, painter, visible):
+        bounds = self.hover_rect()
+        if bounds is None:
+            return
+        # A dark outline plus a light core remains visible on both light/dark art.
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        for color, width in ((QColor(12, 16, 25, 235), 3), (QColor("#ffffff"), 1)):
+            painter.setPen(self.contrast_pen(color, width))
+            painter.drawRect(bounds.adjusted(0, 0, -1, -1))
+            origin = self.crosshair_origin()
+            if origin is not None:
+                painter.drawLine(origin.x(), visible.top(), origin.x(), visible.bottom())
+                painter.drawLine(visible.left(), origin.y(), visible.right(), origin.y())
 
     def set_zoom(self, value):
         self.zoom = max(1, min(64, value))
         self.setFixedSize(self.doc.image.width * self.zoom, self.doc.image.height * self.zoom)
+        if self.hover_cell is not None:
+            x, y = self.hover_cell
+            if x >= self.doc.image.width or y >= self.doc.image.height:
+                self.hover_cell = None
         self.update()
 
     def invalidate(self):
@@ -85,6 +160,18 @@ class RasterCanvas(QWidget):
         return (
             max(0, min(self.doc.image.width - 1, (point[0] // w) * w)),
             max(0, min(self.doc.image.height - 1, (point[1] // h) * h)),
+        )
+
+    def selection_bounds(self, start, end):
+        end = self.snap_point(end)
+        if not self.settings.snap:
+            return rectangle(start, end)
+        w, h = self.settings.tile_width, self.settings.tile_height
+        return (
+            min(start[0], end[0]),
+            min(start[1], end[1]),
+            min(self.doc.image.width, max(start[0], end[0]) + w),
+            min(self.doc.image.height, max(start[1], end[1]) + h),
         )
 
     def paintEvent(self, event):
@@ -145,7 +232,9 @@ class RasterCanvas(QWidget):
                 visible,
                 self.settings.tile_width,
                 self.settings.tile_height,
-                QColor(90, 220, 195, 180),
+                QColor("#83f0d7"),
+                self.settings.tile_line_width,
+                outline=True,
             )
         bounds = self.selection
         if self.floating is not None:
@@ -170,15 +259,22 @@ class RasterCanvas(QWidget):
             painter.drawText(
                 max(0, x * self.zoom) + 4, max(0, y * self.zoom) + 14, f"{right - x} × {bottom - y}"
             )
+        self.draw_cursor(painter, visible)
         painter.end()
 
-    def _grid(self, painter, visible, width, height, color):
-        painter.setPen(QPen(color, 1))
+    def _grid(self, painter, visible, width, height, color, line_width=1, outline=False):
         sx, sy = width * self.zoom, height * self.zoom
-        for x in range(max(0, visible.left() // sx) * sx, visible.right() + 1, sx):
-            painter.drawLine(x, visible.top(), x, visible.bottom())
-        for y in range(max(0, visible.top() // sy) * sy, visible.bottom() + 1, sy):
-            painter.drawLine(visible.left(), y, visible.right(), y)
+        # Expand by the pen radius so partial repaints never clip a grid stroke.
+        margin = line_width + 2
+        area = visible.adjusted(-margin, -margin, margin, margin)
+        passes = [(QColor(10, 15, 23, 235), line_width + 2)] if outline else []
+        passes.append((color, line_width))
+        for stroke_color, stroke_width in passes:
+            painter.setPen(self.contrast_pen(stroke_color, stroke_width))
+            for x in range(max(0, area.left() // sx) * sx, area.right() + 1, sx):
+                painter.drawLine(x, area.top(), x, area.bottom())
+            for y in range(max(0, area.top() // sy) * sy, area.bottom() + 1, sy):
+                painter.drawLine(area.left(), y, area.right(), y)
 
     def inside_selection(self, point):
         if self.selection is None:
@@ -209,6 +305,7 @@ class RasterCanvas(QWidget):
         if event.button() not in (Qt.MouseButton.LeftButton, Qt.MouseButton.RightButton):
             return
         self.setFocus()
+        self.track_hover(event.position().toPoint())
         point = self.image_point(event)
         if self.floating is not None:
             self.drag_offset = (point[0] - self.float_pos[0], point[1] - self.float_pos[1])
@@ -238,16 +335,7 @@ class RasterCanvas(QWidget):
                     self.changed.emit()
                     return
             self.start = self.snap_point(point)
-            if self.settings.snap:
-                x, y = self.start
-                self.selection = (
-                    x,
-                    y,
-                    min(self.doc.image.width, x + self.settings.tile_width),
-                    min(self.doc.image.height, y + self.settings.tile_height),
-                )
-            else:
-                self.selection = rectangle(self.start, self.start)
+            self.selection = self.selection_bounds(self.start, self.start)
             self.update()
             return
         self.start = self.last = point
@@ -273,8 +361,10 @@ class RasterCanvas(QWidget):
             self.update()
 
     def mouseMoveEvent(self, event):
+        cell_changed = self.track_hover(event.position().toPoint())
         point = self.image_point(event)
-        self.position.emit(*point)
+        if cell_changed:
+            self.position.emit(*point)
         if not event.buttons() & (Qt.MouseButton.LeftButton | Qt.MouseButton.RightButton):
             return
         if self.floating is not None and self.drag_offset:
@@ -288,20 +378,17 @@ class RasterCanvas(QWidget):
                 )
             self.update()
         elif self.start is not None:
+            # Subpixel motion inside one image cell does not move tool previews
+            # or repeatedly write that pixel. Release still commits the gesture.
+            if self.tool in ("brush", "eraser") and point == self.last:
+                return
+            if self.tool in ("line", "rect", "filled_rect") and point == self.preview:
+                return
             if self.tool == "select":
-                end = self.snap_point(point)
-                if self.settings.snap:
-                    w, h = self.settings.tile_width, self.settings.tile_height
-                    # Selection bounds are exclusive; include complete snapped tiles.
-                    x, y = min(self.start[0], end[0]), min(self.start[1], end[1])
-                    self.selection = (
-                        x,
-                        y,
-                        min(self.doc.image.width, max(self.start[0], end[0]) + w),
-                        min(self.doc.image.height, max(self.start[1], end[1]) + h),
-                    )
-                else:
-                    self.selection = rectangle(self.start, point)
+                bounds = self.selection_bounds(self.start, point)
+                if bounds == self.selection:
+                    return
+                self.selection = bounds
                 self.update()
             elif self.tool in ("brush", "eraser"):
                 for pixel in line_points(self.last, point):
@@ -313,7 +400,11 @@ class RasterCanvas(QWidget):
                 self.update()
 
     def mouseReleaseEvent(self, event):
+        self.track_hover(event.position().toPoint())
         self.drag_offset = None
+        if self.tool == "select" and self.start is not None and self.floating is None:
+            self.selection = self.selection_bounds(self.start, self.image_point(event))
+            self.update()
         if self.stroke_before:
             if self.tool in ("brush", "eraser") and self.last is not None:
                 for pixel in line_points(self.last, self.image_point(event)):

@@ -53,6 +53,7 @@ class Settings:
         self.keys = DEFAULT_KEYS.copy()
         self.pixel_grid, self.tile_grid, self.snap = True, True, False
         self.tile_width, self.tile_height, self.default_bpp = 16, 16, 4
+        self.tile_line_width = 2
         self.error = ""
         if self.path.exists():
             try:
@@ -61,6 +62,7 @@ class Settings:
                 self.keys = DEFAULT_KEYS.copy()
                 self.pixel_grid, self.tile_grid, self.snap = True, True, False
                 self.tile_width, self.tile_height, self.default_bpp = 16, 16, 4
+                self.tile_line_width = 2
                 self.error = str(error)
 
     def _load(self, data):
@@ -103,6 +105,10 @@ class Settings:
             if type(value) is not int or not 1 <= value <= 256:
                 raise ValueError("Tile grid must be between 1 and 256 pixels.")
             setattr(self, name, value)
+        line_width = display.get("tile_line_width", self.tile_line_width)
+        if type(line_width) is not int or not 1 <= line_width <= 4:
+            raise ValueError("Tile line width must be between 1 and 4 screen pixels.")
+        self.tile_line_width = line_width
         bpp = display.get("default_bpp", 4)
         if type(bpp) is not int or bpp not in (4, 8, 24):
             raise ValueError("Invalid default color depth.")
@@ -123,13 +129,22 @@ class Settings:
                         "snap",
                         "tile_width",
                         "tile_height",
+                        "tile_line_width",
                         "default_bpp",
                     )
                 },
             }
         )
         lines = ["[display]"]
-        for name in ("pixel_grid", "tile_grid", "snap", "tile_width", "tile_height", "default_bpp"):
+        for name in (
+            "pixel_grid",
+            "tile_grid",
+            "snap",
+            "tile_width",
+            "tile_height",
+            "tile_line_width",
+            "default_bpp",
+        ):
             lines.append(f"{name} = {str(getattr(self, name)).lower()}")
         lines += ["", "[shortcuts]"]
         lines.extend(f"{name} = {json.dumps(value)}" for name, value in self.keys.items())

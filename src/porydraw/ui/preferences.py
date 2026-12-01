@@ -32,6 +32,9 @@ class Preferences(QWidget):
         self.width, self.height = QSpinBox(), QSpinBox()
         for field in (self.width, self.height):
             field.setRange(1, 256)
+        self.line_width = QSpinBox()
+        self.line_width.setRange(1, 4)
+        self.line_width.setSuffix(" px")
         self.bpp = QComboBox()
         for depth in (4, 8, 24):
             self.bpp.addItem(f"{depth} bpp", depth)
@@ -40,6 +43,14 @@ class Preferences(QWidget):
         form.addRow("Auswahl am Tilegrid einrasten", self.snap)
         form.addRow("Tilebreite (8 / 16 / frei)", self.width)
         form.addRow("Tilehöhe (8 / 16 / frei)", self.height)
+        form.addRow("Tilegrid-Linienstärke (mit Kontrastkontur)", self.line_width)
+        hint = QLabel(
+            "Werkzeuge rasten immer auf einzelne Bildpixel ein. "
+            "Das Auswahl-Fadenkreuz erscheint automatisch; "
+            "Tile-Einrasten richtet die Auswahl zusätzlich am gröberen Raster aus."
+        )
+        hint.setWordWrap(True)
+        form.addRow(hint)
         form.addRow("Farbmodus für neue Bilder", self.bpp)
         layout.addLayout(form)
         self.table = QTableWidget(len(DEFAULT_KEYS), 2)
@@ -61,11 +72,7 @@ class Preferences(QWidget):
             "Ein leeres Kürzel deaktiviert die Belegung."
         )
         note.setWordWrap(True)
-        note.setTextInteractionFlags(
-            __import__(
-                "PySide6.QtCore", fromlist=["Qt"]
-            ).Qt.TextInteractionFlag.TextSelectableByMouse
-        )
+        note.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(note)
         save = QPushButton("Einstellungen übernehmen und speichern")
         save.clicked.connect(self.apply)
@@ -81,6 +88,7 @@ class Preferences(QWidget):
         self.snap.setChecked(source.snap)
         self.width.setValue(source.tile_width)
         self.height.setValue(source.tile_height)
+        self.line_width.setValue(source.tile_line_width)
         self.bpp.setCurrentIndex(self.bpp.findData(source.default_bpp))
         for key, edit in self.edits.items():
             edit.setKeySequence(QKeySequence(source.keys[key]))
@@ -90,6 +98,7 @@ class Preferences(QWidget):
         defaults.keys = DEFAULT_KEYS.copy()
         defaults.pixel_grid, defaults.tile_grid, defaults.snap = True, True, False
         defaults.tile_width, defaults.tile_height, defaults.default_bpp = 16, 16, 4
+        defaults.tile_line_width = 2
         self.populate(defaults)
 
     def apply(self):
@@ -102,6 +111,7 @@ class Preferences(QWidget):
         candidate.snap = self.snap.isChecked()
         candidate.tile_width, candidate.tile_height = self.width.value(), self.height.value()
         candidate.default_bpp = self.bpp.currentData()
+        candidate.tile_line_width = self.line_width.value()
         try:
             candidate.save()
         except (OSError, ValueError) as error:

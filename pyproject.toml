@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "porydraw"
-version = "0.4.0"
+version = "0.4.1"
 description = "A palette-first pixel editor for ROM hack graphics"
 requires-python = ">=3.13"
 dependencies = [
